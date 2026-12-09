@@ -1,0 +1,22 @@
+{
+  "name": "auto-format-agent-plugin",
+  "version": "0.2.0",
+  "description": "ak-auto-format: async PostToolUse range formatter for Claude Code. Formats only edited lines of tracked files and skips gitignored and third-party directories.",
+  "type": "module",
+  "license": "MIT",
+  "private": true,
+  "engines": {
+    "node": ">=23.6"
+  },
+  "scripts": {
+    "build": "tsc --noEmit",
+    "typecheck": "tsc --noEmit",
+    "lint": "biome check hooks tests",
+    "test": "node --test --test-timeout=60000 tests/*.test.ts"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "^2.6.10",
+    "@types/node": "26.6.11",
+    "typescript": "7.0.2"
+  }
+}

@@ -1,0 +1,19 @@
+{
+  "description": "Async PostToolUse range formatter for the file Claude just edited.",
+  "hooks": {
+    "PostToolUse": [
+      {
+        "matcher": "Edit|Write|MultiEdit",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node",
+            "args": ["${CLAUDE_PLUGIN_ROOT}/hooks/scripts/format-hook.ts"],
+            "timeout": 30,
+            "async": true
+          }
+        ]
+      }
+    ]
+  }
+}

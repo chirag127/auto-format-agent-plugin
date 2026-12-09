@@ -1,0 +1,69 @@
+{
+  "about": "Data for format-hook.ts: which formatter family handles each extension, which files count as a repo's own formatter config, and the built-in style used when a repo has none.",
+  "langByExt": {
+    ".ts": "js",
+    ".tsx": "js",
+    ".js": "js",
+    ".jsx": "js",
+    ".mjs": "js",
+    ".cjs": "js",
+    ".json": "js",
+    ".jsonc": "js",
+    ".css": "js",
+    ".py": "py",
+    ".pyi": "py",
+    ".go": "go",
+    ".rs": "rs",
+    ".sh": "sh",
+    ".bash": "sh",
+    ".md": "md",
+    ".toml": "toml"
+  },
+  "configFiles": {
+    "biome": ["biome.json", "biome.jsonc"],
+    "prettier": [
+      ".prettierrc",
+      ".prettierrc.json",
+      ".prettierrc.json5",
+      ".prettierrc.yaml",
+      ".prettierrc.yml",
+      ".prettierrc.toml",
+      ".prettierrc.js",
+      ".prettierrc.cjs",
+      ".prettierrc.mjs",
+      ".prettierrc.ts",
+      ".prettierrc.cts",
+      ".prettierrc.mts",
+      "prettier.config.js",
+      "prettier.config.cjs",
+      "prettier.config.mjs",
+      "prettier.config.ts",
+      "prettier.config.cts",
+      "prettier.config.mts"
+    ],
+    "dprint": ["dprint.json", ".dprint.json", "dprint.jsonc", ".dprint.jsonc"],
+    "ruff": ["ruff.toml", ".ruff.toml"],
+    "rustfmt": ["rustfmt.toml", ".rustfmt.toml"],
+    "taplo": ["taplo.toml", ".taplo.toml"],
+    "markdownlint": [
+      ".markdownlint-cli2.jsonc",
+      ".markdownlint-cli2.yaml",
+      ".markdownlint-cli2.cjs",
+      ".markdownlint-cli2.mjs",
+      ".markdownlint.jsonc",
+      ".markdownlint.json",
+      ".markdownlint.yaml",
+      ".markdownlint.yml",
+      ".markdownlint.cjs",
+      ".markdownlint.mjs"
+    ]
+  },
+  "biomeDefaults": [
+    "--indent-style=space",
+    "--indent-width=2",
+    "--line-width=120",
+    "--javascript-formatter-quote-style=single",
+    "--arrow-parentheses=as-needed"
+  ],
+  "skipDirs": ["fork", "external"]
+}

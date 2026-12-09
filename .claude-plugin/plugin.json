@@ -1,0 +1,36 @@
+{
+  "name": "ak-auto-format",
+  "version": "0.2.0",
+  "description": "Async PostToolUse range formatter for Claude Code. Formats only edited lines of tracked files and skips gitignored and third-party directories.",
+  "author": {
+    "name": "chirag127",
+    "url": "https://github.com/chirag127"
+  },
+  "homepage": "https://github.com/chirag127/auto-format-agent-plugin",
+  "repository": "https://github.com/chirag127/auto-format-agent-plugin",
+  "license": "MIT",
+  "keywords": ["formatting", "formatter", "hooks", "post-tool-use", "biome", "prettier", "ruff", "rustfmt"],
+  "engines": {
+    "claude-code": ">=2.1.331"
+  },
+  "userConfig": {
+    "skip_dirs": {
+      "type": "string",
+      "title": "Skip directories",
+      "description": "Comma-separated directory names whose files are never formatted (case-insensitive). Leave empty to disable.",
+      "default": "fork,external"
+    },
+    "roots": {
+      "type": "string",
+      "title": "Third-party search roots",
+      "description": "Optional path-delimited root directories that scope skip_dirs matching. Leave empty to match skip_dirs anywhere.",
+      "default": ""
+    },
+    "apply_defaults": {
+      "type": "boolean",
+      "title": "Apply default style to untracked files",
+      "description": "Format new untracked files with built-in defaults when a repository has no formatter config.",
+      "default": true
+    }
+  }
+}

@@ -1,0 +1,4 @@
+# Keep LF line endings on every checkout, also with core.autocrlf=true.
+# Biome checks for LF, so CRLF files fail npm run lint.
+* text=auto eol=lf
+*.png binary
