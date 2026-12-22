@@ -2,6 +2,9 @@
 
 Instructions for coding agents working in this repo.
 
+Read [repository knowledge](./okf/index.md), [marketplace rules](../../AGENTS.md),
+and [workspace rules](C:/ws/AGENTS.md).
+
 ## What this repo is
 
 - A Claude Code plugin named `ak-auto-format`. It has one async hook and no
