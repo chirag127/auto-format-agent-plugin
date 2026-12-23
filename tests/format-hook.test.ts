@@ -264,6 +264,20 @@ test('third-party files stay byte-identical and spawn no tool, even with repo co
   assert.deepEqual(ctx.calls, []);
 });
 
+for (const segment of ['node_modules', '.git', ...(IS_WIN ? ['NODE_MODULES', '.GIT'] : [])]) {
+  test(`vendored ${segment} files stay byte-identical without formatter lookup`, async () => {
+    const dir = fresh();
+    const file = path.join(dir, segment, 'a.ts');
+    fs.mkdirSync(path.dirname(file));
+    fs.writeFileSync(file, 'const   x=1\n');
+    const ctx = ctxWith('upper');
+    const result = await handleFile(file, ctx);
+    assert.equal(result.plan?.reason, 'vendored path');
+    assert.equal(read(file), 'const   x=1\n');
+    assert.deepEqual(ctx.calls, [], 'vendored files never resolve or invoke a formatter');
+  });
+}
+
 test('formatFile: writes atomically, skips unchanged output', async () => {
   const dir = tmpRepo();
   const f = path.join(dir, 'a.py');
@@ -315,7 +329,7 @@ test('markdown: fixes a temp copy; sibling files untouched', async () => {
   assert.equal(read(path.join(dir, 'other.md')), '*  keep me\n');
 });
 
-test('resolver: Go bins off PATH, blocked cache with TTL and logging', () => {
+test('resolver: Go bins off PATH, blocked cache with TTL and logging', async () => {
   const home = fresh();
   const gopath = fresh();
   const exe = IS_WIN ? '.exe' : '';
@@ -335,7 +349,7 @@ test('resolver: Go bins off PATH, blocked cache with TTL and logging', () => {
   assert.equal(r('nonexistent-tool'), null);
 
   const shfmt = path.join(home, 'go', 'bin', `shfmt${exe}`);
-  markBlocked(base, shfmt);
+  await markBlocked(base, shfmt);
   assert.ok(isBlocked(base, shfmt));
   assert.deepEqual(fs.readdirSync(path.dirname(base.blockCache)), ['b.json'], 'atomic write leaves no temp file');
   assert.equal(makeResolver({ ...base, blocked: undefined })('shfmt'), null);
@@ -354,6 +368,108 @@ test('resolver: Go bins off PATH, blocked cache with TTL and logging', () => {
     const c: Cmd | null = makeResolver({ ...base, env: { PATH: npm } })('tool');
     assert.deepEqual(c, { bin: process.execPath, pre: [path.join(npm, 'node_modules', 'tool', 'cli.js')] }, 'npm shim');
   }
+});
+
+test('resolver: preloaded contexts preserve both blocked entries and prune expired entries', async () => {
+  const dir = fresh();
+  const blockCache = path.join(dir, 'blocked.json');
+  const first = path.join(dir, 'first.exe');
+  const second = path.join(dir, 'second.exe');
+  fs.writeFileSync(first, 'first');
+  fs.writeFileSync(second, 'second');
+  fs.writeFileSync(blockCache, JSON.stringify({ expired: { mtimeMs: 0, at: Date.now() - 2 * 86_400_000 } }));
+  const a = ctxWith(fakeBin, { blockCache });
+  const b = ctxWith(fakeBin, { blockCache });
+  assert.equal(isBlocked(a, first), false);
+  assert.equal(isBlocked(b, second), false);
+
+  await Promise.all([markBlocked(a, first), markBlocked(b, second)]);
+
+  const saved = JSON.parse(read(blockCache));
+  assert.deepEqual(Object.keys(saved).sort(), [first, second].sort());
+  for (const file of [first, second]) {
+    assert.deepEqual(Object.keys(saved[file]).sort(), ['at', 'mtimeMs']);
+    assert.equal(saved[file].mtimeMs, fs.statSync(file).mtimeMs);
+    assert.equal(typeof saved[file].at, 'number');
+    assert.equal(isBlocked(ctxWith(fakeBin, { blockCache }), file), true);
+  }
+  assert.deepEqual(fs.readdirSync(dir).sort(), ['blocked.json', 'first.exe', 'second.exe']);
+});
+
+test('resolver: a held cache lock defers the write and preserves the latest disk entry', async () => {
+  const dir = fresh();
+  const blockCache = path.join(dir, 'blocked.json');
+  const first = path.join(dir, 'first.exe');
+  const second = path.join(dir, 'second.exe');
+  fs.writeFileSync(first, 'first');
+  fs.writeFileSync(second, 'second');
+  const ctx = ctxWith(fakeBin, { blockCache });
+  assert.equal(isBlocked(ctx, second), false);
+  const lock = lockPath(blockCache, { lockDir: dir });
+  fs.closeSync(fs.openSync(lock, 'wx'));
+  const latest = JSON.stringify({ [first]: { mtimeMs: fs.statSync(first).mtimeMs, at: Date.now() } });
+  fs.writeFileSync(blockCache, latest);
+  let pending: Promise<void>;
+  try {
+    pending = markBlocked(ctx, second);
+    assert.equal(read(blockCache), latest, 'a held cache lock prevents a write');
+  } finally {
+    fs.rmSync(lock, { force: true });
+  }
+  await pending;
+  assert.deepEqual(Object.keys(JSON.parse(read(blockCache))).sort(), [first, second].sort());
+  assert.equal(fs.existsSync(lock), false, 'cache lock is released after writing');
+});
+
+test('resolver: cache lock failure keeps the disk cache and blocks the tool in memory', async t => {
+  const dir = fresh();
+  const blockCache = path.join(dir, 'blocked.json');
+  const first = path.join(dir, 'first.exe');
+  const second = path.join(dir, 'second.exe');
+  fs.writeFileSync(first, 'first');
+  fs.writeFileSync(second, 'second');
+  const latest = JSON.stringify({ [first]: { mtimeMs: fs.statSync(first).mtimeMs, at: Date.now() } });
+  fs.writeFileSync(blockCache, latest);
+  const ctx = ctxWith(fakeBin, { blockCache });
+  const lock = lockPath(blockCache, { lockDir: dir });
+  const openSync = fs.openSync;
+  t.mock.method(fs, 'openSync', (...args: Parameters<typeof fs.openSync>) => {
+    if (args[0] === lock) throw Object.assign(new Error('cache lock denied'), { code: 'EACCES' });
+    return openSync(...args);
+  });
+
+  await markBlocked(ctx, second);
+
+  assert.equal(read(blockCache), latest, 'lock failure must not overwrite existing entries');
+  assert.equal(isBlocked(ctx, second), true, 'this context remembers the blocked tool');
+  assert.match(ctx.logs.join('\n'), /cannot create lock .*cache lock denied/);
+  assert.deepEqual(fs.readdirSync(dir).sort(), ['blocked.json', 'first.exe', 'second.exe']);
+});
+
+test('resolver: cache write failure preserves disk entries and releases the cache lock', async t => {
+  const dir = fresh();
+  const blockCache = path.join(dir, 'blocked.json');
+  const first = path.join(dir, 'first.exe');
+  const second = path.join(dir, 'second.exe');
+  fs.writeFileSync(first, 'first');
+  fs.writeFileSync(second, 'second');
+  const latest = JSON.stringify({ [first]: { mtimeMs: fs.statSync(first).mtimeMs, at: Date.now() } });
+  fs.writeFileSync(blockCache, latest);
+  const ctx = ctxWith(fakeBin, { blockCache });
+  const lock = lockPath(blockCache, { lockDir: dir });
+  const renameSync = fs.renameSync;
+  t.mock.method(fs, 'renameSync', (...args: Parameters<typeof fs.renameSync>) => {
+    if (args[1] === blockCache) throw Object.assign(new Error('cache write denied'), { code: 'EACCES' });
+    return renameSync(...args);
+  });
+
+  await markBlocked(ctx, second);
+
+  assert.equal(read(blockCache), latest, 'failed atomic writes preserve the disk cache');
+  assert.equal(isBlocked(ctx, second), true, 'this context remembers the blocked tool');
+  assert.match(ctx.logs.join('\n'), /cannot write .*cache write denied/);
+  assert.equal(fs.existsSync(lock), false, 'failed writes release the cache lock');
+  assert.deepEqual(fs.readdirSync(dir).sort(), ['blocked.json', 'first.exe', 'second.exe']);
 });
 
 test('spawnTool: cmd shim quoting, EUNSAFE, timeout kills the process tree', {

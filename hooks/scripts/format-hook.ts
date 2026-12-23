@@ -481,30 +481,39 @@ const withRange = (args: string[], extra: string[]) =>
   args.at(-1) === '-' ? [...args.slice(0, -1), ...extra, '-'] : [...args, ...extra];
 
 // ---- blocked-binary cache (the OS refused to run it, for example an app-control policy) ----
-function loadBlocked(ctx: ResolverCtx): Record<string, BlockEntry> {
-  if (!ctx.blocked) {
-    try {
-      ctx.blocked = (JSON.parse(fs.readFileSync(ctx.blockCache, 'utf8')) as Record<string, BlockEntry> | null) ?? {};
-    } catch {
-      ctx.blocked = {}; // absent or corrupt: start empty
-    }
+function readBlocked(cache: string): Record<string, BlockEntry> {
+  try {
+    return (JSON.parse(fs.readFileSync(cache, 'utf8')) as Record<string, BlockEntry> | null) ?? {};
+  } catch {
+    return {}; // absent or corrupt: start empty
   }
-  return ctx.blocked;
 }
 const fresh = (e: BlockEntry | undefined) => !!e && typeof e.at === 'number' && Date.now() - e.at < BLOCK_TTL_MS;
 export const isBlocked = (ctx: ResolverCtx, p: string): boolean => {
-  const e = loadBlocked(ctx)[p];
+  ctx.blocked ??= readBlocked(ctx.blockCache);
+  const e = ctx.blocked[p];
   return fresh(e) && e.mtimeMs === mtimeOf(p);
 };
-export function markBlocked(ctx: ResolverCtx, p: string): void {
-  const b = loadBlocked(ctx);
-  b[p] = { mtimeMs: mtimeOf(p), at: Date.now() };
-  for (const [k, e] of Object.entries(b)) if (!fresh(e)) delete b[k];
+/** Callers await the bounded cache lock before continuing to another formatter candidate. */
+export async function markBlocked(ctx: ResolverCtx, p: string): Promise<void> {
+  const entry = { mtimeMs: mtimeOf(p), at: Date.now() };
+  ctx.blocked ??= readBlocked(ctx.blockCache);
+  ctx.blocked[p] = entry;
+  let lock: string | null = null;
   try {
-    fs.mkdirSync(path.dirname(ctx.blockCache), { recursive: true });
+    const lockDir = path.dirname(ctx.blockCache);
+    fs.mkdirSync(lockDir, { recursive: true });
+    lock = await acquireLock(ctx.blockCache, { lockDir, lockWaitMs: 5_000, log: ctx.log });
+    if (!lock) return;
+    const b = readBlocked(ctx.blockCache);
+    b[p] = entry;
+    for (const [k, e] of Object.entries(b)) if (!fresh(e)) delete b[k];
+    ctx.blocked = b;
     writeAtomic(ctx.blockCache, JSON.stringify(b));
   } catch (e) {
     ctx.log(`cannot write ${ctx.blockCache}: ${errMsg(e)}`);
+  } finally {
+    if (lock) fs.rmSync(lock, { force: true });
   }
 }
 
@@ -592,7 +601,7 @@ export function plan(file: string, ctx: Context, { crlf = false }: { crlf?: bool
   const lang: Lang | undefined = DATA.langByExt[path.extname(file).toLowerCase()];
   const out: Plan = { lang, source: null, reason: null, steps: [] };
   if (!lang) return { ...out, reason: 'unsupported extension' };
-  if (/[\\/](node_modules|\.git)[\\/]/.test(file)) return { ...out, reason: 'vendored path' };
+  if (/[\\/](node_modules|\.git)[\\/]/.test(norm(file))) return { ...out, reason: 'vendored path' };
   const root = findGitRoot(path.dirname(file));
   const cwd = root ?? path.dirname(path.resolve(file));
   const stops = [ctx.home, ctx.projectDir].filter((s): s is string => !!s);
@@ -872,7 +881,7 @@ async function runStep(
     }
     const r = await spawnTool(c.bin, [...c.pre, ...args(c)], { cwd, input, timeoutMs });
     const code = r.error?.code ?? '';
-    if (r.error && ['EACCES', 'EPERM'].includes(code)) markBlocked(ctx, c.bin);
+    if (r.error && ['EACCES', 'EPERM'].includes(code)) await markBlocked(ctx, c.bin);
     if (r.error && ['ENOENT', 'EACCES', 'EPERM', 'EUNSAFE'].includes(code) && i < s.cands.length - 1) continue;
     if (r.error) {
       ctx.log(`${s.label} failed: ${r.error.message}`);
@@ -894,7 +903,7 @@ export const lockPath = (file: string, ctx: Pick<Context, 'lockDir'>): string =>
       .slice(0, 32)}.lock`,
   );
 
-async function acquireLock(file: string, ctx: Context): Promise<string | null> {
+async function acquireLock(file: string, ctx: Pick<Context, 'lockDir' | 'lockWaitMs' | 'log'>): Promise<string | null> {
   const lock = lockPath(file, ctx);
   const until = Date.now() + ctx.lockWaitMs;
   for (;;) {
