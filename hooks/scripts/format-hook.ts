@@ -962,7 +962,12 @@ export function writeInPlace(file: string, expected: Buffer, data: string): bool
     }
     if (got !== size || !cur.equals(expected)) return false;
     const buf = Buffer.from(data, 'utf8');
-    fs.writeSync(fd, buf, 0, buf.length, 0);
+    let written = 0;
+    while (written < buf.length) {
+      const n = fs.writeSync(fd, buf, written, buf.length - written, written);
+      if (n === 0) throw new Error('write made no progress');
+      written += n;
+    }
     fs.ftruncateSync(fd, buf.length);
     return true;
   } finally {

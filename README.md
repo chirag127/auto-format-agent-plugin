@@ -45,7 +45,9 @@ The write-back is safe:
 
 - A per-file lock stops two runs racing.
 - The file is written only if it is still byte-identical to what was read.
-- The write is atomic (temp file plus rename). Hard links and symlinks are kept.
+- Single-link files use atomic replacement (temp file plus rename). Symlinks are kept.
+- Hard links are kept by writing in place. Short writes are completed before
+  truncation. This path is not atomic if an I/O error interrupts the write.
 - Lint autofixes never run. ShellCheck output is a note only.
 
 ## Formatters

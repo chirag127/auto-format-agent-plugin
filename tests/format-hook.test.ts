@@ -1032,3 +1032,31 @@ test('W1: writeInPlace compares under the open handle, truncates, keeps hard lin
   assert.equal(hook.writeInPlace(a, Buffer.from('stale\n'), 'other\n'), false, 'content changed: no write');
   assert.equal(read(a), 'short\n');
 });
+
+test('W2: short writes finish the formatted content without detaching hard links', async t => {
+  const dir = tmpRepo({ 'a.py': 'hello world\n' });
+  const a = path.join(dir, 'a.py');
+  const b = path.join(dir, 'b.py');
+  fs.linkSync(a, b);
+  const writeSync = fs.writeSync;
+  t.mock.method(fs, 'writeSync', (fd: number, buffer: Buffer, offset: number, length: number, position: number) =>
+    writeSync(fd, buffer, offset, Math.min(2, length), position),
+  );
+  assert.equal((await handleFile(a, ctxWith('upper'))).status, 'written');
+  assert.equal(read(a), 'HELLO WORLD\n');
+  assert.equal(read(b), 'HELLO WORLD\n');
+  assert.equal(fs.statSync(a).nlink, 2);
+});
+
+test('W3: a zero-byte write fails without truncating the hard-linked file', t => {
+  const dir = fresh();
+  const a = path.join(dir, 'a.py');
+  const b = path.join(dir, 'b.py');
+  const original = 'long content here\n';
+  fs.writeFileSync(a, original);
+  fs.linkSync(a, b);
+  t.mock.method(fs, 'writeSync', () => 0);
+  assert.throws(() => hook.writeInPlace(a, Buffer.from(original), 'short\n'), /no progress/);
+  assert.equal(read(a), original);
+  assert.equal(read(b), original);
+});
