@@ -1,7 +1,9 @@
 ---
+type: Knowledge
 okf_version: "0.3"
 title: ak-auto-format knowledge
 description: Design decisions for the asynchronous range-formatting hook.
+tags: [formatting, hooks, claude-code, plugin]
 license: MIT
 ---
 
