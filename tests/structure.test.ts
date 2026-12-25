@@ -118,3 +118,15 @@ test('okf/index.md declares OKF v0.3 frontmatter', () => {
   assert.equal(fm.okf_version, '0.3');
   for (const k of ['type', 'title', 'description', 'tags']) assert.ok(fm[k], k);
 });
+
+test('okf/index.md links resolve to existing files (no self-referential or dangling links)', () => {
+  const okf = path.join(ROOT, 'okf');
+  const text = fs.readFileSync(path.join(okf, 'index.md'), 'utf8');
+  const links: string[] = [];
+  for (const m of text.matchAll(/\[[^\]]*\]\(([^)]+)\)/g)) links.push(m[1]);
+  assert.ok(links.length > 0, 'okf/index.md has links');
+  for (const link of links) {
+    const target = path.resolve(okf, link.replace(/^['"](.*)['"]$/, '$1'));
+    assert.ok(fs.existsSync(target), `okf link '${link}' resolves to missing file ${target}`);
+  }
+});
